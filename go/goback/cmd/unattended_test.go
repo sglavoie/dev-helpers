@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sglavoie/dev-helpers/go/goback/pkg/db"
 	"github.com/sglavoie/dev-helpers/go/goback/pkg/destinationlock"
 )
 
@@ -77,7 +78,8 @@ func unattendedFixture(t *testing.T, companion, source, destination string) (hom
 	if err := os.WriteFile(filepath.Join(bin, "rsync"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	profile := map[string]any{"source": source + "/", "destination": destination, "rsync": map[string]any{"daily": map[string]any{"archive": true}}}
+	rsync := map[string]map[string]bool{"daily": {"archive": true}, "weekly": {"archive": true}, "monthly": {"archive": true}}
+	profile := map[string]any{"source": source + "/", "destination": destination, "rsync": rsync}
 	if companion != "" {
 		profile["dailyCompanions"] = []any{map[string]any{"id": "fixture", "command": []string{companion}}}
 	}
@@ -90,6 +92,34 @@ func unattendedFixture(t *testing.T, companion, source, destination string) (hom
 		t.Fatal(err)
 	}
 	return home, path, bin
+}
+
+func TestRunShowsDaysSinceEachSuccessfulBackup(t *testing.T) {
+	root := t.TempDir()
+	home, path, bin := unattendedFixture(t, "/usr/bin/false", filepath.Join(root, "source"), filepath.Join(root, "backup"))
+	t.Setenv("HOME", home)
+	now := time.Now()
+	for _, entry := range []db.HistoryEntry{
+		{Profile: "test", BackupType: "daily", CreatedAt: now.Add(-36 * time.Hour)},
+		{Profile: "test", BackupType: "weekly", CreatedAt: now.Add(-180 * time.Hour), ExitCode: 24},
+		{Profile: "test", BackupType: "weekly", CreatedAt: now.Add(-time.Hour), ExitCode: 23},
+		{Profile: "test", BackupType: "companion/fixture", CreatedAt: now.Add(-60 * time.Hour)},
+		{Profile: "other", BackupType: "monthly", CreatedAt: now},
+	} {
+		db.RecordBackup(entry)
+	}
+	out, err := unattendedProcess(t, home, path, []string{"PATH=" + bin + ":/usr/bin:/bin"}, "run", "daily", "--non-interactive")
+	if err == nil || !strings.Contains(out, `companion "fixture"`) {
+		t.Fatalf("expected companion failure: %v\n%s", err, out)
+	}
+	want := `Days since last successful backup
+  test/daily: 0 days (previous: 1 day)
+  test/weekly: 7 days
+  test/monthly: Never recorded
+  test/companion/fixture: 2 days`
+	if !strings.Contains(out, want) || strings.Contains(out, "other/") {
+		t.Fatalf("unexpected backup ages:\n%s", out)
+	}
 }
 
 func TestUnattendedRunOutcomes(t *testing.T) {
@@ -115,6 +145,9 @@ func TestUnattendedRunOutcomes(t *testing.T) {
 			out, err := unattendedProcess(t, home, path, []string{"PATH=" + bin + ":/usr/bin:/bin", "GOBACK_RSYNC_EXIT=" + tc.rsyncExit}, args...)
 			if (err != nil) != tc.wantErr || strings.Contains(out, "wish to proceed") || !strings.Contains(out, "goback: finished") {
 				t.Fatalf("run: %v\n%s", err, out)
+			}
+			if strings.Contains(out, "Days since last successful backup") != (!tc.dryRun && tc.rsyncExit != "23") {
+				t.Fatalf("unexpected backup age summary:\n%s", out)
 			}
 			argv, err := os.ReadFile(filepath.Join(home, "rsync-args"))
 			if err != nil || strings.Contains(string(argv), "--progress") {

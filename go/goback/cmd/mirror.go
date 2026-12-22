@@ -73,11 +73,17 @@ func runMirror(cmd *cobra.Command) error {
 	execDeps := mirror.OSExecDeps(mirror.ApproverFunc(approveMirror), io.MultiWriter(out, tail), io.MultiWriter(cmd.ErrOrStderr(), tail))
 
 	result, err := mirror.Mirror(ctx, cfg, mirror.OSDeps(), execDeps, out)
+	var ages backupAges
+	if result.Status == mirror.StatusSucceeded {
+		ages = readBackupAges()
+		ages.completed[backupKey{db.MirrorProfile, "mirror"}] = true
+	}
 	recordMirror(result)
 	if result.Status != mirror.StatusSkipped {
 		fmt.Fprintln(out, result.Summary())
 	}
 	saveMirrorDiagnostics(result, tail, out, cmd.ErrOrStderr())
+	ages.print(out, config.ProfileNames())
 	return err
 }
 

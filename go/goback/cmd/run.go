@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sglavoie/dev-helpers/go/goback/pkg/config"
+	"github.com/sglavoie/dev-helpers/go/goback/pkg/db"
 	"github.com/sglavoie/dev-helpers/go/goback/pkg/eject"
 	"github.com/sglavoie/dev-helpers/go/goback/pkg/run"
 	"github.com/spf13/cobra"
@@ -72,11 +73,24 @@ func runBackups(action func(context.Context, *run.Report) error) {
 }
 
 func runBackupProfiles(ctx context.Context, action func(context.Context, *run.Report) error, ejectPaths func([]string) error) error {
-	var destinations []string
+	ages := readBackupAges()
+	var destinations, profiles []string
 	err := forEachProfile(func() error {
+		profile := config.ActiveProfileName
+		profiles = append(profiles, profile)
 		report := &run.Report{}
 		defer report.Print(os.Stdout)
 		err := action(ctx, report)
+		for _, main := range report.Mains {
+			if !main.DryRun && main.Status == run.MainSucceeded {
+				ages.completed[backupKey{profile, main.BackupType}] = true
+			}
+		}
+		for _, companion := range report.Companions {
+			if !companion.DryRun && companion.Succeeded() {
+				ages.completed[backupKey{profile, db.CompanionBackupType(companion.Companion.ID)}] = true
+			}
+		}
 		if viper.GetBool("cliNonInteractive") {
 			err = errors.Join(err, report.CompanionError(), ctx.Err())
 		}
@@ -90,6 +104,7 @@ func runBackupProfiles(ctx context.Context, action func(context.Context, *run.Re
 		}
 		return nil
 	})
+	ages.print(os.Stdout, profiles)
 	if len(destinations) > 0 && ctx.Err() == nil {
 		err = errors.Join(err, ejectPaths(destinations))
 	}

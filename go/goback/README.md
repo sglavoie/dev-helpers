@@ -76,6 +76,13 @@ daily, weekly, and monthly settings as this example, with deletion disabled.
 Existing configuration files keep their current settings. The optional global
 `mirror` and daily companions can be added later using the examples below.
 
+After a successful transfer, goback shows how many full 24-hour days have
+passed since each configured backup last succeeded, including daily companions
+such as Photos. A backup that just succeeded shows `0 days` and, when available,
+the age of the previous success. Failed attempts and dry runs leave ages
+unchanged. `Never recorded` means the retained history has no success for that
+profile and backup type.
+
 ## Usage
 
 See available commands:

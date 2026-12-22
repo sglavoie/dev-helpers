@@ -192,19 +192,30 @@ func isoTimestamp(value string) (*string, error) {
 	return &formatted, nil
 }
 
-func configuredStatus(names []string, history []db.SummaryRow, now time.Time, older time.Duration) ([]statusRow, error) {
-	type key struct{ profile, kind string }
-	indexed := make(map[key]db.SummaryRow)
+type backupKey struct{ profile, kind string }
+
+func indexHistory(history []db.SummaryRow) map[backupKey]db.SummaryRow {
+	indexed := make(map[backupKey]db.SummaryRow, len(history))
 	for _, row := range history {
-		indexed[key{row.Profile, row.BackupType}] = row
+		indexed[backupKey{row.Profile, row.BackupType}] = row
 	}
+	return indexed
+}
+
+func configuredStatus(names []string, history []db.SummaryRow, now time.Time, older time.Duration) ([]statusRow, error) {
+	backups, err := configuredBackups(names)
+	if err != nil {
+		return nil, err
+	}
+	indexed := indexHistory(history)
 	rows := []statusRow{}
-	appendStatus := func(profile, kind string) error {
+	for _, key := range backups {
+		profile, kind := key.profile, key.kind
 		row := statusRow{Profile: profile, BackupType: kind, Result: "never run", Freshness: "no recorded success"}
-		if entry, ok := indexed[key{profile, kind}]; ok {
+		if entry, ok := indexed[key]; ok {
 			attempt, err := isoTimestamp(entry.LatestAttempt)
 			if err != nil {
-				return fmt.Errorf("invalid attempt timestamp for %s/%s: %w", profile, kind, err)
+				return nil, fmt.Errorf("invalid attempt timestamp for %s/%s: %w", profile, kind, err)
 			}
 			row.LatestAttempt, row.latestAttemptRaw, row.ExitCode = attempt, &entry.LatestAttempt, &entry.ExitCode
 			row.Result = "succeeded"
@@ -216,7 +227,7 @@ func configuredStatus(names []string, history []db.SummaryRow, now time.Time, ol
 			if entry.LastSuccess != nil {
 				success, err := historyTime(*entry.LastSuccess)
 				if err != nil {
-					return fmt.Errorf("invalid success timestamp for %s/%s: %w", profile, kind, err)
+					return nil, fmt.Errorf("invalid success timestamp for %s/%s: %w", profile, kind, err)
 				}
 				formatted := success.Format(time.RFC3339)
 				row.LastSuccess, row.lastSuccessRaw = &formatted, entry.LastSuccess
@@ -230,13 +241,15 @@ func configuredStatus(names []string, history []db.SummaryRow, now time.Time, ol
 			}
 		}
 		rows = append(rows, row)
-		return nil
 	}
+	return rows, nil
+}
+
+func configuredBackups(names []string) ([]backupKey, error) {
+	var backups []backupKey
 	for _, name := range names {
 		for _, kind := range configuredKinds(name) {
-			if err := appendStatus(name, kind); err != nil {
-				return nil, err
-			}
+			backups = append(backups, backupKey{name, kind})
 		}
 		companions, err := config.ProfileCompanions(name)
 		if err != nil {
@@ -244,17 +257,13 @@ func configuredStatus(names []string, history []db.SummaryRow, now time.Time, ol
 		}
 		slices.SortFunc(companions, func(a, b config.Companion) int { return strings.Compare(a.ID, b.ID) })
 		for _, companion := range companions {
-			if err := appendStatus(name, db.CompanionBackupType(companion.ID)); err != nil {
-				return nil, err
-			}
+			backups = append(backups, backupKey{name, db.CompanionBackupType(companion.ID)})
 		}
 	}
 	if config.ProfileFlag == "" && viper.IsSet("mirror") {
-		if err := appendStatus(db.MirrorProfile, "mirror"); err != nil {
-			return nil, err
-		}
+		backups = append(backups, backupKey{db.MirrorProfile, "mirror"})
 	}
-	return rows, nil
+	return backups, nil
 }
 
 func filterStatus(rows []statusRow, kind string) []statusRow {
