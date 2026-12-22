@@ -83,6 +83,9 @@ the age of the previous success. Failed attempts and dry runs leave ages
 unchanged. `Never recorded` means the retained history has no success for that
 profile and backup type.
 
+Run `goback usage last --count-only` to see days since each type last ran on
+demand. Failed or interrupted attempts also show the age of the last success.
+
 ## Usage
 
 See available commands:

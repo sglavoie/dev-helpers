@@ -70,6 +70,46 @@ func TestGlobalCommandsIgnoreUnmatchedProfiles(t *testing.T) {
 	}
 }
 
+func TestHistoryCountOnlyWithoutConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if out := globalCommand(t, home, "usage", "last", "--count-only"); !strings.Contains(out, "No backups data found") {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".goback.db")); !os.IsNotExist(err) {
+		t.Fatalf("empty history lookup created a database: %v", err)
+	}
+
+	now := time.Now()
+	for _, entry := range []db.HistoryEntry{
+		{Profile: "laptop", BackupType: "daily", CreatedAt: now.Add(-84 * time.Hour)},
+		{Profile: "laptop", BackupType: "daily", CreatedAt: now, ExitCode: 23},
+		{Profile: "laptop", BackupType: "weekly", CreatedAt: now.Add(-36 * time.Hour), ExitCode: 24},
+		{Profile: "laptop", BackupType: "monthly", CreatedAt: now.Add(-180 * time.Hour)},
+		{Profile: "laptop", BackupType: "companion/photos", CreatedAt: now, ExitCode: -1},
+		{Profile: db.MirrorProfile, BackupType: "mirror", CreatedAt: now.Add(-60 * time.Hour)},
+	} {
+		db.RecordBackup(entry)
+	}
+	out := globalCommand(t, home, "usage", "last", "--count-only")
+	for _, want := range []string{
+		"Days since last backup attempt",
+		"laptop/daily: 0 days (failed, last success: 3 days)",
+		"laptop/weekly: 1 day\n",
+		"laptop/monthly: 7 days",
+		"laptop/companion/photos: 0 days (interrupted, last success: Never recorded)",
+		"global/mirror: 2 days",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in %s", want, out)
+		}
+	}
+	out = globalCommand(t, home, "usage", "last", "--count-only", "--profile", "laptop")
+	if strings.Contains(out, "global/") || strings.Count(out, "laptop/") != 4 {
+		t.Fatalf("filtered counts: %s", out)
+	}
+}
+
 func TestHistorySummaryJSONWithoutConfig(t *testing.T) {
 	home := t.TempDir()
 	out := globalCommand(t, home, "usage", "last", "--summary", "--json")

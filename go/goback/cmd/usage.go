@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sglavoie/dev-helpers/go/goback/pkg/config"
 	"github.com/sglavoie/dev-helpers/go/goback/pkg/models"
 	"github.com/sglavoie/dev-helpers/go/goback/pkg/usage/last"
 	"github.com/sglavoie/dev-helpers/go/goback/pkg/usage/reset"
@@ -33,6 +34,12 @@ var lastUsageCmd = &cobra.Command{
 		cobra.CheckErr(err)
 		if jsonOutput && !s {
 			cobra.CheckErr("--json requires --summary")
+		}
+		countOnly, err := cmd.Flags().GetBool("count-only")
+		cobra.CheckErr(err)
+		if countOnly {
+			cobra.CheckErr(printLastAttemptAges(cmd.OutOrStdout(), config.ProfileFlag))
+			return
 		}
 		e, err := cmd.Flags().GetInt("entries")
 		cobra.CheckErr(err)
@@ -98,6 +105,9 @@ func init() {
 	lastUsageCmd.Flags().IntP("entries", "e", 3, "Number of entries to show for each profile and backup type")
 	lastUsageCmd.Flags().BoolP("summary", "s", false, "Show the last success and latest attempt result for each profile and backup type")
 	lastUsageCmd.Flags().Bool("json", false, "Output --summary as JSON")
+	lastUsageCmd.Flags().Bool("count-only", false, "Show whole days since the latest attempt for each profile and backup type")
+	lastUsageCmd.MarkFlagsMutuallyExclusive("count-only", "summary")
+	lastUsageCmd.MarkFlagsMutuallyExclusive("count-only", "entries")
 
 	resetUsageCmd.Flags().BoolP("all", "a", false, "Reset all usage (set --keep=0)")
 	resetUsageCmd.Flags().IntP("keep", "k", 20, "Number of entries to keep")

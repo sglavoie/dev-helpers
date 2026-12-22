@@ -8,6 +8,7 @@ Part of the [goback README](../README.md).
 goback preview daily          # print the command and configured companions
 goback run daily --dry-run    # ask rsync what would change
 goback run daily              # perform the backup
+goback usage last --count-only # days since each recorded backup type last ran
 goback usage last --summary   # last success and latest attempt per profile/type
 ```
 
@@ -140,6 +141,12 @@ the scan still starts at the original source to preserve parent exclusions.
 companions all succeeded, with no dry runs or declined steps. Preview and
 cleanup commands never automatically eject drives.
 
+`goback usage last --count-only` shows full 24-hour days since the latest
+recorded attempt for each profile and backup type, including companions and
+the global mirror. If that attempt failed or was interrupted, the same line
+also shows how long ago the last success occurred. Use `--profile NAME` to
+filter the history. This works without a configuration file or mounted drives.
+
 `usage last --summary` shows one row for each profile and backup type found in
 history, including companions and the global mirror. Each row shows the last
 successful backup, the latest attempt, and its result (including a failure's
@@ -147,7 +154,7 @@ exit code). A failed attempt does not replace the last successful backup.
 If history cannot be opened or written, goback prints a warning and continues
 with companions and the result report; the transfer outcome is preserved.
 `Never recorded` means no success remains in the stored history. Use
-`--profile NAME` to narrow the report. Without `--summary`, `--entries` applies
+`--profile NAME` to narrow the report. In the default view, `--entries` applies
 to each profile/type pair. The summary includes relative ages alongside exact timestamps and explanations
 for common rsync failures. Companion exit codes retain their own meaning.
 Timestamps in existing history have no timezone; ages use the current local
